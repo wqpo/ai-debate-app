@@ -1,0 +1,13 @@
+{
+  "name": "inside-out",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Inside Out: 喜怒哀楽の4エージェントが出来事について議論し、議長が判断するWebアプリ",
+  "main": "server.js",
+  "scripts": {
+    "start": "node server.js"
+  },
+  "engines": {
+    "node": ">=18"
+  }
+}

@@ -1,0 +1,277 @@
+<!doctype html>
+<html lang="ja">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Inside Out - 議長の判断</title>
+  <style>
+    :root {
+      --bg: #fafafa;
+      --text: #222;
+      --card: #fff;
+      --border: #ddd;
+      --star: #f5a623;
+      --joy: #f5a623;
+      --anger: #e0424f;
+      --sad: #4a7fd6;
+      --fun: #3cb371;
+    }
+    @media (prefers-color-scheme: dark) {
+      :root:not([data-theme="light"]) {
+        --bg: #161616;
+        --text: #eee;
+        --card: #242424;
+        --border: #3a3a3a;
+      }
+    }
+    * { box-sizing: border-box; }
+    body {
+      margin: 0;
+      padding: 16px;
+      font-family: -apple-system, BlinkMacSystemFont, "Hiragino Sans", "Noto Sans JP", sans-serif;
+      background: var(--bg);
+      color: var(--text);
+    }
+    main { max-width: 680px; margin: 0 auto; }
+    h1 { font-size: 1.4rem; margin: 8px 0 4px; }
+    h2 { font-size: 1.1rem; margin: 24px 0 8px; }
+    a { color: inherit; }
+    .event { margin: 0 0 16px; opacity: 0.8; }
+    .card {
+      background: var(--card);
+      border: 1px solid var(--border);
+      border-radius: 12px;
+      padding: 12px 14px;
+    }
+    details summary { cursor: pointer; font-weight: 600; }
+    details p { margin: 8px 0; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+    .trait {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      padding: 8px 0;
+      border-bottom: 1px solid var(--border);
+    }
+    .trait:last-child { border-bottom: none; }
+    .trait-icon { font-size: 1.6rem; width: 36px; text-align: center; }
+    .trait-name { font-weight: 700; width: 2em; }
+    .stars { display: flex; gap: 2px; margin-left: auto; }
+    .star {
+      font-size: 1.6rem;
+      line-height: 1;
+      padding: 2px;
+      border: none;
+      background: none;
+      color: var(--border);
+      cursor: pointer;
+    }
+    .star.on { color: var(--star); }
+    .star:focus-visible { outline: 2px solid var(--star); border-radius: 4px; }
+    .judge {
+      margin-top: 16px;
+      padding: 10px 20px;
+      font: inherit;
+      font-weight: 600;
+      border: none;
+      border-radius: 8px;
+      background: var(--text);
+      color: var(--bg);
+      cursor: pointer;
+    }
+    .judge:disabled { opacity: 0.5; cursor: default; }
+    #status { min-height: 1.4em; margin: 12px 0; font-size: 0.9rem; opacity: 0.8; }
+    #error { color: var(--anger); font-weight: 600; min-height: 1.4em; }
+    .verdict {
+      display: flex;
+      gap: 10px;
+      align-items: flex-start;
+      margin-top: 12px;
+    }
+    .verdict-icon {
+      flex: 0 0 44px;
+      height: 44px;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 1.6rem;
+      border-radius: 50%;
+      background: var(--card);
+      border: 2px solid var(--border);
+    }
+    .verdict-bubble {
+      flex: 1;
+      padding: 12px 14px;
+      border-radius: 12px;
+      background: var(--card);
+      border-left: 4px solid var(--text);
+      line-height: 1.7;
+      white-space: pre-wrap;
+      word-break: break-word;
+    }
+    .verdict-name { font-weight: 700; font-size: 0.85rem; margin-bottom: 4px; }
+    #empty { display: none; }
+  </style>
+</head>
+<body>
+  <main>
+    <div id="empty">
+      <h1>議長の判断</h1>
+      <p>議論データがありません。先に<a href="/">議論</a>を行ってください。</p>
+    </div>
+
+    <div id="content">
+      <h1>議長の判断</h1>
+      <p class="event" id="event-text"></p>
+
+      <details class="card">
+        <summary>議論の内容を見る</summary>
+        <div id="debate-log"></div>
+      </details>
+
+      <h2>この人の特性</h2>
+      <p class="event">星の数は、各人の発言の重要度(結論への重み)です。</p>
+      <div class="card" id="traits"></div>
+
+      <button id="judge" class="judge" type="button">議長の判断を仰ぐ</button>
+      <div id="status"></div>
+      <div id="error"></div>
+      <div id="verdict"></div>
+
+      <p><a href="/">← 議論画面に戻る</a></p>
+    </div>
+  </main>
+
+  <script>
+    const AGENTS = [
+      { id: 'joy', name: '喜', icon: '😊' },
+      { id: 'anger', name: '怒', icon: '😠' },
+      { id: 'sad', name: '哀', icon: '😢' },
+      { id: 'fun', name: '楽', icon: '😆' },
+    ];
+    const DEFAULT_STARS = 3;
+
+    const emptyEl = document.getElementById('empty');
+    const contentEl = document.getElementById('content');
+    const eventEl = document.getElementById('event-text');
+    const debateLogEl = document.getElementById('debate-log');
+    const traitsEl = document.getElementById('traits');
+    const judgeBtn = document.getElementById('judge');
+    const statusEl = document.getElementById('status');
+    const errorEl = document.getElementById('error');
+    const verdictEl = document.getElementById('verdict');
+
+    let debate = null;
+    try {
+      debate = JSON.parse(sessionStorage.getItem('debate'));
+    } catch (e) {
+      debate = null;
+    }
+
+    if (!debate || !Array.isArray(debate.utterances) || debate.utterances.length === 0) {
+      emptyEl.style.display = 'block';
+      contentEl.style.display = 'none';
+    } else {
+      init();
+    }
+
+    function init() {
+      const weights = {};
+      AGENTS.forEach((a) => { weights[a.id] = DEFAULT_STARS; });
+
+      eventEl.textContent = `出来事: ${debate.event}`;
+
+      debate.utterances.forEach((u) => {
+        const line = document.createElement('p');
+        line.textContent = `${u.icon} ${u.name}: ${u.text}`;
+        debateLogEl.append(line);
+      });
+
+      function renderTraits() {
+        traitsEl.textContent = '';
+        AGENTS.forEach((a) => {
+          const row = document.createElement('div');
+          row.className = 'trait';
+
+          const icon = document.createElement('div');
+          icon.className = 'trait-icon';
+          icon.textContent = a.icon;
+
+          const name = document.createElement('div');
+          name.className = 'trait-name';
+          name.textContent = a.name;
+
+          const stars = document.createElement('div');
+          stars.className = 'stars';
+          stars.setAttribute('role', 'group');
+          stars.setAttribute('aria-label', `${a.name}の星の数`);
+
+          for (let n = 1; n <= 5; n++) {
+            const star = document.createElement('button');
+            star.type = 'button';
+            star.className = 'star' + (n <= weights[a.id] ? ' on' : '');
+            star.textContent = '★';
+            star.setAttribute('aria-label', `${n}つ星`);
+            star.addEventListener('click', () => {
+              weights[a.id] = n;
+              renderTraits();
+            });
+            stars.append(star);
+          }
+
+          row.append(icon, name, stars);
+          traitsEl.append(row);
+        });
+      }
+      renderTraits();
+
+      judgeBtn.addEventListener('click', async () => {
+        judgeBtn.disabled = true;
+        statusEl.textContent = '議長が判断中…';
+        errorEl.textContent = '';
+        verdictEl.textContent = '';
+
+        try {
+          const res = await fetch('/api/chair', {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              event: debate.event,
+              utterances: debate.utterances.map((u) => ({ id: u.id, text: u.text })),
+              weights,
+            }),
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error || 'エラーが発生しました');
+
+          const wrap = document.createElement('div');
+          wrap.className = 'verdict';
+
+          const icon = document.createElement('div');
+          icon.className = 'verdict-icon';
+          icon.textContent = '🧑‍⚖️';
+
+          const bubble = document.createElement('div');
+          bubble.className = 'verdict-bubble';
+
+          const name = document.createElement('div');
+          name.className = 'verdict-name';
+          name.textContent = '議長';
+
+          const text = document.createElement('div');
+          text.textContent = data.verdict;
+
+          bubble.append(name, text);
+          wrap.append(icon, bubble);
+          verdictEl.append(wrap);
+          statusEl.textContent = '判断が出ました';
+        } catch (err) {
+          errorEl.textContent = err.message;
+          statusEl.textContent = '';
+        } finally {
+          judgeBtn.disabled = false;
+        }
+      });
+    }
+  </script>
+</body>
+</html>
